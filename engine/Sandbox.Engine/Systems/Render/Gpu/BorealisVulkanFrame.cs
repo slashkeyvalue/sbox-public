@@ -389,9 +389,10 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 	/// <summary>
 	/// Records a stage or custom object using packed view constants over the camera attributes. Depth-only draws bind the
-	/// requested slice.
+	/// requested slice. With <paramref name="keepPass"/> it draws in the frame's open rendering scope and leaves it
+	/// open. Only for draws that don't read the bound depth by its bindless index: depth stays writable in that scope.
 	/// </summary>
-	internal void RunInFrame( in StageTarget target, byte[] viewConstants, BorealisVulkanView view, bool first, Action draw, bool depthAlone = false, RenderAttributes cameraAttributes = null )
+	internal void RunInFrame( in StageTarget target, byte[] viewConstants, BorealisVulkanView view, bool first, Action draw, bool depthAlone = false, RenderAttributes cameraAttributes = null, bool keepPass = false )
 	{
 		if ( depthAlone )
 		{
@@ -400,7 +401,8 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		}
 
 		var context = (BackendContext)target.Context;
-		var list = context.Lend();
+		GraphicsContext.LentScope? lentScope = null;
+		var list = keepPass ? context.Lend( out lentScope ) : context.Lend();
 
 		// In a segment recorded beside others, each starts where the stage uses it; the frame moves it there at the list's start
 		(Texture Engine, BackendTexture Gpu) Borrow( StageSlot slot, GpuTexture gpu, ImageFormat format, bool depth, Borealis.Vulkan.ImageLayout start )
@@ -438,7 +440,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		// frame's multisampled colour and depth (depth of field's D_MSAA), and the trace its multisampled normals (D_MSAA_NORMALS)
 		view.Msaa = (color.Gpu ?? normals.Gpu ?? depth.Gpu) is { Samples: > 1 } multisampled ? multisampled.Samples switch { 2 => MultisampleAmount.Multisample2x, 8 => MultisampleAmount.Multisample8x, _ => MultisampleAmount.Multisample4x } : MultisampleAmount.MultisampleNone;
 		view.Viewport = target.Viewport;
-		backend.LendNextBlock( list );
+		backend.LendNextBlock( list, lentScope );
 		backend.DepthRange = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0, 1);
 		backend.WeightResolves( viewConstants );
 		try
@@ -493,7 +495,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 			backend.DepthRange = (0, 1);
 			backend.WeightResolves( null );
 			view.Msaa = MultisampleAmount.MultisampleNone;
-			context.Reclaim();
+			context.Reclaim( backend.LentScopeOpen );
 		}
 	}
 

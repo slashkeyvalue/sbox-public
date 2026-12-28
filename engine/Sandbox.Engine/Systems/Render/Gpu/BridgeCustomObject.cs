@@ -36,7 +36,21 @@ internal sealed class BridgeCustomObject : CustomObject
 		}
 
 		if ( layerType is not (SceneLayerType.Opaque or SceneLayerType.Translucent) ) return;
-		BorealisVulkanCustomDraw.Draw( context, layerType, view.View, render ??= Source.RenderInternal, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds );
+		BorealisVulkanCustomDraw.Draw( context, layerType, view.View, render ??= Source.RenderInternal, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds, keepPass: !Source.IsGameDrawn );
+	}
+
+	internal override void Share()
+	{
+		if ( !Source.IsValid() || Source.IsGameDrawn ) return;
+
+		try
+		{
+			Source.ShareDrawData();
+		}
+		catch ( System.Exception e )
+		{
+			if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Error( e );
+		}
 	}
 
 	/// <summary>Draws a run in one borrowed block. Overlays are deferred individually to camera output.</summary>

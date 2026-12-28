@@ -986,7 +986,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		try
 		{
 			presentTo = null;
-			context.Begin( list );
+			if ( lent && lentScope is { } scope ) context.Begin( list, scope );
+			else context.Begin( list );
+			lentScope = null;
+			LentScopeOpen = false;
 			pendingShader = null;
 			pendingAttributes = null;
 
@@ -1059,8 +1062,21 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	// The block's attributes, which a draw's own are layered over, as Source 2's contexts layer them
 	RenderAttributes blockAttributes, reusedBlockAttributes;
 
-	/// <summary>Records the next block into the supplied list. Its owner submits it.</summary>
-	internal void LendNextBlock( GpuCommandList list ) => lendNext = list;
+	/// <summary>
+	/// Records the next block into the supplied list. Its owner submits it. With <paramref name="scope"/>, the block draws in
+	/// the owner's rendering scope and leaves it open where it can (<see cref="LentScopeOpen"/>).
+	/// </summary>
+	internal void LendNextBlock( GpuCommandList list, Borealis.Backend.GraphicsContext.LentScope? scope = null )
+	{
+		lendNext = list;
+		lentScope = scope;
+		if ( list is not null ) LentScopeOpen = scope is { Open: true };
+	}
+
+	Borealis.Backend.GraphicsContext.LentScope? lentScope;
+
+	/// <summary>Whether the list last lent is back with a rendering scope open on its owner's targets.</summary>
+	internal bool LentScopeOpen { get; private set; }
 
 	/// <summary>Binds the frame view set so draws and dispatches can read its environment, lights, clusters and shadows.</summary>
 	internal void BindViewSet( BindingSetHandle viewSet )
@@ -1180,7 +1196,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		try
 		{
 			FlushGameDraws();
-			context.FinishReadable();
+			LentScopeOpen = lent && context.HandBack();
+			if ( !LentScopeOpen ) context.FinishReadable();
 			if ( blockTimer >= 0 ) services.PassTimer?.End( list, blockTimer );
 			blockTimer = -1;
 			if ( inUploads )
@@ -1857,8 +1874,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		TextureHandle handle;
 		if ( texture.IsRenderTarget )
 		{
-			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers or a cube's faces, as it was made
-			var samples = SamplesOf( texture.MultisampleType );
+			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers or a cube's faces, as it was made,
+			// with the samples clamped to what the device supports
+			var samples = SamplesOf( BestMultisampleType( texture.MultisampleType ) );
 			var info = TextureInfo.RenderTarget( texture.Width, texture.Height, FormatOf( texture.ImageFormat ), samples, $"Engine target {texture.Width}x{texture.Height}" );
 			info.Usage |= TextureUsage.Sampled;
 			info.Mips = samples > 1 ? 1 : Math.Max( texture.Mips, 1 );

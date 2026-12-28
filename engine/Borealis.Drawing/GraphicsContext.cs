@@ -83,6 +83,7 @@ public sealed class GraphicsContext
 	{
 		List = list;
 		rendering = false;
+		lent = null;
 		scopeTargetMips = scopeDepthMips = scopeTargetStorageMips = 0;
 		scopeMixed.Clear();
 		drawMixed.Clear();
@@ -94,6 +95,46 @@ public sealed class GraphicsContext
 		dispatched.Clear();
 		deferredChain = default;
 		ReleaseIdleScratch();
+	}
+
+	/// <summary>
+	/// The targets of a list lent by another recorder, which draws on in them after this context, with depth writable.
+	/// <paramref name="Open"/> when it left its rendering scope on them open.
+	/// </summary>
+	public readonly record struct LentScope( TextureHandle Color, TextureHandle Depth, int DepthSlice, bool Srgb, bool Open );
+
+	// Whose scope this context carries on and hands back (HandBack), so the owner's pass isn't ended by what draws inside it
+	LentScope? lent;
+
+	/// <summary>Start recording into a lent list, with its owner's targets bound, in the scope it left open.</summary>
+	public void Begin( CommandList list, in LentScope scope )
+	{
+		Begin( list );
+		SetTarget( scope.Color, scope.Depth, scope.Srgb, scope.DepthSlice );
+		lent = scope;
+		rendering = scope.Open;
+		scopeDepth = DepthUse.Write;
+	}
+
+	bool OnLentTargets => lent is { } scope && Binds( scope.Color, scope.Depth, scope.Srgb, scope.DepthSlice );
+
+	/// <summary>
+	/// End the block in a lent list with the rendering scope left open, for its owner to carry on. False, with nothing done,
+	/// when the scope isn't one the owner can draw in or a texture still has to be made readable (<see cref="FinishReadable"/>).
+	/// </summary>
+	public bool HandBack()
+	{
+		if ( !rendering || !OnLentTargets || scopeDepth != DepthUse.Write ) return false;
+		if ( (scopeTargetMips | scopeDepthMips | scopeTargetStorageMips) != 0 || scopeMixed.Count > 0 ) return false;
+		foreach ( var (texture, layout) in layouts )
+		{
+			if ( layout != ImageLayout.ShaderRead && texture != Target && texture != Depth ) return false;
+		}
+
+		deferredChain = default;
+		rendering = false;
+		lent = null;
+		return true;
 	}
 
 	/// <summary>Minimum idle time before a target-sized scratch texture can be released. The device frame threshold must also be met.</summary>
@@ -1649,6 +1690,9 @@ public sealed class GraphicsContext
 		var mipsReadable = (targetMips & ~scopeTargetMips) == 0 && (depthMips & ~scopeDepthMips) == 0 && targetStorageMips == 0;
 		if ( rendering && mipsReadable && (scopeDepth == depth || scopeDepth == DepthUse.Write && depth == DepthUse.ReadOnly && !samplesDepth) ) return depth == DepthUse.None ? Format.Unknown : depthFormat;
 		EndScope();
+
+		// The owner of a lent list writes depth after this: a scope it can carry on spares it opening another
+		if ( depth == DepthUse.ReadOnly && !samplesDepth && OnLentTargets ) depth = DepthUse.Write;
 
 		var depthTarget = default( DepthTarget );
 		if ( depth != DepthUse.None )

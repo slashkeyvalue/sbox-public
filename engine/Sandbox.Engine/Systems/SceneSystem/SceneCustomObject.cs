@@ -110,6 +110,14 @@ public class SceneCustomObject : SceneObject
 	{
 	}
 
+	/// <summary>
+	/// Append what its draw reads to buffers it shares with others (text's glyph instances), before its layer draws anything:
+	/// the first draw then uploads all of it. Records nothing itself.
+	/// </summary>
+	internal virtual void ShareDrawData()
+	{
+	}
+
 	/// <summary>What <see cref="PrepareRunDraw"/> sets on the graphics attributes, kept apart from <see cref="RunAttributes"/>.</summary>
 	internal RenderAttributes PrepareAttributes;
 

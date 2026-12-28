@@ -52,6 +52,27 @@ public class CustomRunTests
 		internal override void Render( GpuContext context, ViewPass view, MeshLayer layer ) { }
 	}
 
+	/// <summary>A translucent custom object that notes when it shares what it draws from, and when its layer draws it.</summary>
+	sealed class SharingCustom : CustomObject
+	{
+		readonly List<string> notes;
+
+		public SharingCustom( Vector3 position, List<string> notes )
+		{
+			this.notes = notes;
+			LocalBounds = UnitBox;
+			Transform = new Transform( position );
+			IsOpaque = false;
+		}
+
+		internal override void Share() => notes.Add( "share" );
+
+		internal override void Render( GpuContext context, ViewPass view, MeshLayer layer )
+		{
+			if ( layer.LayerType == MeshLayerType.Translucent ) notes.Add( "draw" );
+		}
+	}
+
 	[TestMethod]
 	public void ConsecutiveCustomObjectsDrawAsOneRun()
 	{
@@ -90,5 +111,37 @@ public class CustomRunTests
 		// Every one drawn, in runs of its own type only
 		Assert.IsTrue( customs.All( c => c.Drawn >= 1 ) );
 		Assert.AreEqual( 3, RunCustom.Runs.Sum( r => r.Length ) );
+	}
+
+	/// <summary>
+	/// Each shares before the first is drawn, though a mesh between them splits them into two runs: a copy to the GPU for the
+	/// second run would end the render pass. The same where the mesh is offered to the GPU-driven path, which splits the list there.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void TranslucentCustomObjectsShareBeforeAnyIsDrawn( bool gpuDriven )
+	{
+		var device = HeadlessRenderHost.Headless;
+		device.ResidentAggregates = device.LeavesGpuDriven = device.TranslucentGpuDriven = gpuDriven;
+		try
+		{
+			var notes = new List<string>();
+			var world = new RenderWorld();
+			world.Add( new SharingCustom( new Vector3( 20, 0, 0 ), notes ) );
+			world.Add( new MeshObject( TestMesh( true ), new Transform( new Vector3( 30, 0, 0 ) ) ) );
+			world.Add( new SharingCustom( new Vector3( 40, 0, 0 ), notes ) );
+
+			using var target = ViewTarget.Create( new Vector2Int( 64, 64 ) );
+			using var system = new RenderSystem();
+			RenderHost.Current.NextFrame();
+			system.Render( world, LookingDownX(), target );
+
+			CollectionAssert.AreEqual( new[] { "share", "share", "draw", "draw" }, notes, string.Join( ", ", notes ) );
+		}
+		finally
+		{
+			device.ResidentAggregates = device.LeavesGpuDriven = device.TranslucentGpuDriven = false;
+		}
 	}
 }

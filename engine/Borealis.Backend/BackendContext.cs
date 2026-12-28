@@ -430,6 +430,27 @@ internal sealed partial class BackendContext : GpuContext
 		return List;
 	}
 
+	/// <summary>
+	/// <see cref="Lend()"/> without closing the scope, where the borrower can draw in it: on colour and depth, with nothing
+	/// counted. It says whether it left one open when it's done (<see cref="Reclaim"/>).
+	/// </summary>
+	internal CommandList Lend( out GraphicsContext.LentScope? scope )
+	{
+		scope = null;
+		if ( boundValid && counting < 0 && !resumeFirst && !suspendScopes && bound.Normals is null && bound.Color is BackendTexture color && bound.Depth is BackendTexture depth )
+		{
+			FlushClears();
+			var open = ScopeMatches();
+			if ( !open ) CloseScope();
+			scope = new( color.Handle, depth.Handle, bound.DepthSlice, bound.SrgbWrite, open );
+
+			// The borrower's until it's reclaimed
+			recording.Rendering = false;
+		}
+
+		return Lend();
+	}
+
 	/// <summary>Return the layout for the borrower, registering the first use on a parallel list if needed.</summary>
 	internal ImageLayout LendLayout( BackendTexture texture, ImageLayout start )
 	{
@@ -438,7 +459,7 @@ internal sealed partial class BackendContext : GpuContext
 		return FirstUse( local, texture, start ).Current;
 	}
 
-	/// <summary>Where another recorder left <paramref name="texture"/> in the list it was lent (<see cref="Lend"/>).</summary>
+	/// <summary>Where another recorder left <paramref name="texture"/> in the list it was lent (<see cref="Lend()"/>).</summary>
 	internal void SetLayout( BackendTexture texture, ImageLayout layout )
 	{
 		if ( recording?.Layouts is { } local ) local[texture] = (local.TryGetValue( texture, out var known ) ? known.First : PlannedLayout( texture, out var planned ) ? planned : texture.Layout, layout);
@@ -453,10 +474,23 @@ internal sealed partial class BackendContext : GpuContext
 		texture.Layout = layout;
 	}
 
-	/// <summary>Carry on recording after a lend: the list's pipeline and sets are another's now, so they're bound again.</summary>
-	internal void Reclaim()
+	/// <summary>
+	/// Carry on recording after a lend: the list's pipeline and sets are another's now, so they're bound again.
+	/// <paramref name="open"/> when the borrower left a scope open on the targets it was lent.
+	/// </summary>
+	internal void Reclaim( bool open = false )
 	{
 		if ( recording is not { } r ) return;
+		if ( open )
+		{
+			r.Rendering = true;
+			r.Color = bound.Color as BackendTexture;
+			r.Depth = bound.Depth as BackendTexture;
+			r.Normals = null;
+			r.Slice = bound.DepthSlice;
+			r.Srgb = bound.SrgbWrite;
+		}
+
 		r.Pipeline = default;
 		r.Binder = null;
 		r.BindVersion = -1;

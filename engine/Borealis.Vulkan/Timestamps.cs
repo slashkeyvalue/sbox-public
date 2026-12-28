@@ -71,6 +71,18 @@ public sealed partial class Device
 	/// </summary>
 	public TimestampQueries CreateTimestamps( int count ) => KeepQueries( new TimestampQueries( this, count ) );
 
+	/// <summary>
+	/// Queries reset after each timestamp written outside rendering, one per queue type, where the driver needs it; null
+	/// elsewhere. KosmicKrisp samples a compute encoder's timestamps once, when the encoder ends: of several in one encoder
+	/// the others keep what an earlier frame wrote and still read as available. Resetting any query ends the encoder.
+	/// </summary>
+	internal TimestampQueries TimestampSeparators { get; private set; }
+
+	void CreateTimestampSeparators( uint driverId )
+	{
+		if ( OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp ) TimestampSeparators = CreateTimestamps( Enum.GetValues<QueueType>().Length );
+	}
+
 	// vkGetCalibratedTimestamps of the device's calibrated timestamps extension, null without one
 	unsafe delegate* unmanaged< nint, uint, VkCalibratedTimestampInfoKHR*, ulong*, ulong*, VkResult > calibrate;
 

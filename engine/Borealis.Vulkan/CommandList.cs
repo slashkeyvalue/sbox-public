@@ -584,6 +584,8 @@ public sealed unsafe class CommandList
 		// A graphics stage on the async compute queue: when everything before it has finished
 		if ( Queue == QueueType.Compute && ((ulong)stage & ComputeQueueStages) == 0 ) stage = PipelineStage.AllCommands;
 		vk.vkCmdWriteTimestamp2( Handle, (ulong)stage, queries.Pool, (uint)index );
+
+		if ( !rendering && device.TimestampSeparators is { } separators ) vk.vkCmdResetQueryPool( Handle, separators.Pool, (uint)Queue, 1 );
 	}
 
 	//

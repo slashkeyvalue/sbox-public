@@ -671,6 +671,7 @@ public sealed unsafe class SwapChain : IDisposable
 		var queue = device.QueueFor( QueueType.Graphics );
 		VkResult result;
 		using ( device.Enter( "vkQueuePresentKHR" ) )
+		using ( MacAutoReleasePool.Enter() )
 		{
 			var presentStart = System.Diagnostics.Stopwatch.GetTimestamp();
 			using ( device.InCall( "vkQueuePresentKHR"u8 ) ) lock ( queue.HandleLock ) result = vk.vkQueuePresentKHR( queue.Handle, &present );
@@ -705,6 +706,7 @@ public sealed unsafe class SwapChain : IDisposable
 		while ( true )
 		{
 			VkResult result;
+			using ( MacAutoReleasePool.Enter() )
 			using ( device.InCall( "vkAcquireNextImageKHR"u8 ) ) result = vk.vkAcquireNextImageKHR( vk.Device, swapchain, 500_000_000, acquireSemaphores[acquireSlot].Handle, acquireSemaphores[acquireSlot].Fence, index );
 			if ( result is not (VkResult.Timeout or VkResult.NotReady) ) return result;
 

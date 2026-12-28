@@ -389,6 +389,62 @@ public class BackendTests : RenderGpuTest
 		}
 	}
 
+	/// <summary>
+	/// A list is lent with the frame's rendering scope open, and reclaimed open it's the frame's scope again, so what draws in
+	/// between doesn't split the render pass. One lent the plain way closes it.
+	/// </summary>
+	[TestMethod]
+	public void LentScopeIsTheFramesAgainWhenReclaimed()
+	{
+		using var backend = new Borealis.Backend.BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new Borealis.Backend.BackendRenderHost( backend );
+		try
+		{
+			using var frame = new Borealis.Backend.BackendContext( backend, null );
+			using var target = ViewTarget.Create( new Vector2Int( 64, 64 ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Lent scope test" );
+
+			Device.BeginFrame();
+			frame.Begin();
+			frame.Bind( new StageTarget
+			{
+				Context = frame,
+				Attributes = frame.Attributes,
+				Color = target.Color,
+				Depth = target.Depth,
+				Size = new Vector2( 64, 64 ),
+				Viewport = new Rect( 0, 0, 64, 64 ),
+				MaxZ = 1,
+				ColorFormat = TextureFormat.RGBA16161616F,
+				Samples = 1,
+			} );
+			frame.Clear( Color.Black );
+			frame.ClearDepthRegion( 0, 0, 32, 32 );
+
+			var list = frame.Lend( out var first );
+			Assert.IsTrue( first is { Open: true }, "the frame's scope is lent open" );
+			var scopes = list.Counts.Scopes;
+			frame.Reclaim( open: true );
+			frame.RestoreBound();
+
+			frame.Lend( out var second );
+			Assert.AreEqual( first, second, "the same scope is lent again" );
+			Assert.AreEqual( scopes, list.Counts.Scopes, "no scope is begun for it" );
+			frame.Reclaim( open: true );
+			frame.RestoreBound();
+
+			frame.Lend();
+			Assert.IsFalse( list.IsRendering, "the plain way closes it" );
+			frame.Reclaim();
+			frame.Submit();
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
 	/// <summary>Half-float RGBA to 8-bit sRGB, for looking at.</summary>
 	static byte[] ToRgba8( byte[] halfs, int width, int height )
 	{

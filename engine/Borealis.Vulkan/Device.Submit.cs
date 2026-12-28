@@ -1182,6 +1182,7 @@ public sealed unsafe partial class Device
 	/// </summary>
 	void QueueSubmit( DeviceQueue queue, uint count, VkSubmitInfo2* submits )
 	{
+		using var pool = MacAutoReleasePool.Enter();
 		var result = FailSubmitsForTests;
 		if ( result == VkResult.Success )
 		{
@@ -1350,6 +1351,7 @@ public sealed unsafe partial class Device
 		};
 
 		using ( Enter( "vkQueueSubmit2 (held lists)" ) )
+		using ( MacAutoReleasePool.Enter() )
 		{
 			using ( InCall( "vkQueueSubmit2"u8 ) ) QueueSubmit( queue, 1, &submit );
 			Interlocked.Increment( ref submissions );

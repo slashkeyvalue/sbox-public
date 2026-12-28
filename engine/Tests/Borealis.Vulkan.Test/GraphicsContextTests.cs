@@ -77,6 +77,39 @@ public class GraphicsContextTests : GpuTest
 	}
 
 	/// <summary>
+	/// A list lent with its owner's rendering scope open comes back with it open, so what draws inside a pass doesn't end it;
+	/// a copy in between ends it, and it comes back closed.
+	/// </summary>
+	[TestMethod]
+	public void LentScopeIsHandedBackOpenUnlessACopyEndedIt()
+	{
+		foreach ( var copies in new[] { false, true } )
+		{
+			var list = Device.BeginCommandList( QueueType.Graphics, "Lent" );
+			var context = new GraphicsContext( Device, drawer, list );
+			var color = context.CreateTarget( 16, 16, Format.RGBA16Float, name: "Colour" );
+			var depth = Device.CreateTexture( TextureInfo.RenderTarget( 16, 16, Format.D32Float, name: "Depth" ) );
+			context.PrepareNative( color, ImageLayout.ColorTarget, written: false );
+			context.Track( depth, ImageLayout.Undefined );
+			context.PrepareNative( depth, ImageLayout.DepthTarget, written: false );
+
+			list.BeginRendering( [ColorTarget.Of( color, Vector4.Zero )], DepthTarget.Of( depth, 0 ) );
+			context.Begin( list, new GraphicsContext.LentScope( color, depth, 0, false, Open: true ) );
+			var buffer = Device.CreateBuffer( new BufferInfo { Size = 256, Usage = BufferUsage.Storage | BufferUsage.CopyDestination, Name = "Updated" } );
+			if ( copies ) context.UpdateBuffer( buffer, new byte[256], 0 );
+
+			Assert.AreEqual( !copies, context.HandBack() );
+			Assert.AreEqual( !copies, list.IsRendering );
+			if ( list.IsRendering ) list.EndRendering();
+			Device.Wait( Device.Submit( list ) );
+
+			context.Release();
+			Device.Destroy( depth );
+			Device.Destroy( buffer );
+		}
+	}
+
+	/// <summary>
 	/// A layer drawn and composited back in one list, as a painter layer is: boxes into a target of its own, then
 	/// ui_filter draws it as a quad (four vertices from a stream, as <c>Graphics.DrawQuad</c> makes them) into the main
 	/// target at an offset. The layer's pixels land where the quad is, through the texture's linear view.

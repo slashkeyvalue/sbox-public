@@ -445,14 +445,11 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 
 		static readonly Matrix PanelMatrix = Matrix.CreateRotation( Rotation.From( 0, -90, 90 ) );
 
-		// The block its list draws, whose glyph instances a run of custom objects appends to the frame's before drawing (PrepareRunDraw)
+		// The block its list draws, whose glyph instances are appended to the frame's before its layer draws (ShareDrawData)
 		TextRendering.TextBlock _block;
 
-		internal override bool PreparesRunDraw => !IsGameDrawn;
-
-		// Appended for the frame before the run draws, the first text drawn uploads every block's at once: one upload, one
-		// break in the render pass, rather than one each
-		internal override void PrepareRunDraw()
+		// The first text drawn uploads every block's at once: one upload, one break in the render pass, rather than one each
+		internal override void ShareDrawData()
 		{
 			if ( _block is { IsEmpty: false } block ) block.Upload();
 		}

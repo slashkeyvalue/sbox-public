@@ -14,10 +14,22 @@ public sealed partial class Device
 	/// </summary>
 	static bool UnrollsCountedDraws( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp;
 
+	/// <summary>KosmicKrisp runs on Apple GPUs, which are tile-based.</summary>
+	static bool RendersInTiles( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp;
+
 	/// <summary>
-	/// On KosmicKrisp the same vertex can land at a slightly different depth in the prepass and the forward pass, so animated
-	/// cutouts (foliage in wind) fail the forward pass's equal depth test and leave holes. Marking vertex positions
-	/// (<see cref="SpirvInvariance"/>) stops it. <c>BOREALIS_INVARIANT_POSITIONS=0</c> or <c>=1</c> overrides it.
+	/// KosmicKrisp on macOS Metal 4 hangs the command queue (<c>MTL_COMMAND_QUEUE_ERROR_TIMEOUT</c> /
+	/// <c>VK_ERROR_DEVICE_LOST</c>) on multisampled fragment passes with discard/bindless lowering (standard surface
+	/// draws and UI filters at 2x/4x MSAA). Keep color targets single-sampled until the driver fixes MSAA;
+	/// <c>BOREALIS_KOSMICKRISP_MSAA=1</c> opts back in for driver testing.
+	/// </summary>
+	internal static bool DisablesMsaa( uint driverId ) => OperatingSystem.IsMacOS() && driverId == MesaKosmicKrisp
+		&& Environment.GetEnvironmentVariable( "BOREALIS_KOSMICKRISP_MSAA" ) != "1";
+
+	/// <summary>
+	/// Animated cutouts (foliage in wind) fail the forward pass's equal depth test against their prepass on KosmicKrisp and
+	/// leave holes. Marking vertex positions (<see cref="SpirvInvariance"/>) stops it; most likely the Metal compiler rounds
+	/// the same position differently in each pipeline. <c>BOREALIS_INVARIANT_POSITIONS=0</c> or <c>=1</c> overrides it.
 	/// </summary>
 	static bool WantsInvariantPositions( uint driverId ) => Environment.GetEnvironmentVariable( "BOREALIS_INVARIANT_POSITIONS" ) switch
 	{

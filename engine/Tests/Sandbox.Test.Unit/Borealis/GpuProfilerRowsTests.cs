@@ -35,4 +35,52 @@ public class GpuProfilerRowsTests
 		Assert.AreNotEqual( rows[2].StableId, rows[6].StableId, "each view's prepass is its own row" );
 		Assert.AreEqual( 0.3f, rows[2].Duration, 1e-4f );
 	}
+
+	/// <summary>
+	/// A row's own time is what the rows directly under it don't cover: a pass with a cull inside keeps the rest, steps that
+	/// overlap come off once, and what's inside a step comes off the step alone.
+	/// </summary>
+	[TestMethod]
+	public void OwnTimesLeaveOutWhatRanInside()
+	{
+		var scopes = new List<GpuProfilerStats.GpuScope>
+		{
+			new( "Borealis segment", true, 0.0, 10.0 ),
+			new( "Opaque Forward", false, 1.0, 9.0 ),
+			new( "GPU-driven cull", false, 1.0, 2.0 ),
+			new( "Hi-Z build", false, 1.5, 3.0 ),
+			new( "Light binning", false, 4.0, 5.0 ),
+			new( "Cluster bounds", false, 4.25, 4.5 ),
+			new( "Engine block", true, 10.0, 12.0 ),
+		};
+
+		var rows = new List<GpuProfilerStats.Row>();
+		GpuProfilerStats.BuildRows( scopes, rows, new List<int>(), new Dictionary<string, int>() );
+
+		float Own( string name ) => rows.Single( r => r.Name == name ).Own;
+		Assert.AreEqual( 2.0f, Own( "Borealis segment" ), 1e-4f );
+		Assert.AreEqual( 5.0f, Own( "Opaque Forward" ), 1e-4f );
+		Assert.AreEqual( 0.75f, Own( "Light binning" ), 1e-4f );
+		Assert.AreEqual( 2.0f, Own( "Engine block" ), 1e-4f );
+		Assert.AreEqual( 8.0f, rows.Single( r => r.Name == "Opaque Forward" ).Duration, 1e-4f );
+	}
+
+	/// <summary>Where nothing overlaps, own times add up to the time the lists took.</summary>
+	[TestMethod]
+	public void OwnTimesAddUpToTheLists()
+	{
+		var scopes = new List<GpuProfilerStats.GpuScope>
+		{
+			new( "Borealis segment", true, 0.0, 6.0 ),
+			new( "Opaque Forward", false, 0.1, 5.9 ),
+			new( "GPU-driven cull", false, 0.1, 0.4 ),
+			new( "Light binning", false, 0.4, 0.6 ),
+			new( "Engine block", true, 6.0, 7.5 ),
+			new( "Copy to swap chain", false, 6.2, 6.5 ),
+		};
+
+		var rows = new List<GpuProfilerStats.Row>();
+		GpuProfilerStats.BuildRows( scopes, rows, new List<int>(), new Dictionary<string, int>() );
+		Assert.AreEqual( 7.5f, rows.Sum( r => r.Own ), 1e-4f );
+	}
 }

@@ -348,7 +348,7 @@ public sealed unsafe partial class Device : IDisposable
 				AsyncCompute = computeFamily,
 				DrawIndirectCount = features.drawIndirectCount,
 				CountedDrawsUnrolled = features.drawIndirectCount && UnrollsCountedDraws( driver.driverID ),
-				TileBased = Adapter.VendorId == 0x106B, // Apple
+				TileBased = RendersInTiles( driver.driverID ),
 				TextureCompressionBC = features.bc,
 				MaxAnisotropy = features.anisotropy ? Limits.maxSamplerAnisotropy : 1,
 				Timestamps = Limits.timestampComputeAndGraphics != 0,
@@ -357,7 +357,7 @@ public sealed unsafe partial class Device : IDisposable
 				HostQueryReset = features.hostQueryReset,
 				TimestampPeriod = Limits.timestampPeriod,
 				MaxTextureSize = (int)Limits.maxImageDimension2D,
-				ColorSampleCounts = (int)Limits.framebufferColorSampleCounts,
+				ColorSampleCounts = DisablesMsaa( driver.driverID ) ? 1 : (int)Limits.framebufferColorSampleCounts,
 				UniformAlignment = (int)Limits.minUniformBufferOffsetAlignment,
 				MaxDynamicUniformBuffers = (int)Limits.maxDescriptorSetUniformBuffersDynamic,
 				MaxComputeGroups = (maxGroups.X, maxGroups.Y),
@@ -395,6 +395,7 @@ public sealed unsafe partial class Device : IDisposable
 			using ( Enter( "Create Default View Set" ) ) CreateDefaultViewSet();
 			using ( Enter( "Create Bindless Defaults" ) ) CreateBindlessDefaults();
 			using ( Enter( "Create Indirect Counts" ) ) CreateIndirectCounts( driver.driverID, features.drawIndirectCount );
+			CreateTimestampSeparators( driver.driverID );
 			using ( Enter( "Load Part Manifest" ) ) LoadPartManifest( options );
 
 			if ( options.HangWatch ) StartWatch();

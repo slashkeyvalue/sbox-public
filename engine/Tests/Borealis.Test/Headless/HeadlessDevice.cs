@@ -154,6 +154,11 @@ internal sealed class HeadlessDevice : GpuDevice
 	/// </summary>
 	public bool LeavesGpuDriven { get; set; }
 
+	/// <summary>With <see cref="LeavesGpuDriven"/>, whether the translucent list is handed over too (<see cref="GpuDevice.DrawsTranslucentGpuDriven"/>). Off by default.</summary>
+	public bool TranslucentGpuDriven { get; set; }
+
+	internal override bool DrawsTranslucentGpuDriven => TranslucentGpuDriven;
+
 	/// <summary>Whether views draw into depth without a stencil until a material needs one (<see cref="GpuDevice.KnowsStencilUse"/>).</summary>
 	public bool StencilUse { get; set; }
 

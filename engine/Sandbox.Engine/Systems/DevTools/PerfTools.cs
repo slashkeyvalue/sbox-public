@@ -124,7 +124,7 @@ internal static partial class PerfTools
 	}
 
 	[McpTool.ReadOnly( "perf_gpu" )]
-	[Description( "GPU detail: GPU frame time, video memory, the leaf passes by their own time, and the full pass tree in submission order (Depth is nesting under the parent; grouping scopes that aren't timed themselves have null times). Scopes overlap, so a parent's time isn't the sum of its children's. Takes about a second the first time, while GPU timings warm up." )]
+	[Description( "GPU detail: GPU frame time, video memory, the passes by their own time (without the passes inside them), and the full pass tree in submission order (Depth is nesting under the parent; grouping scopes that aren't timed themselves have null times). A parent's AvgMs holds its children's; OwnMs doesn't, so add up OwnMs, not AvgMs. Takes about a second the first time, while GPU timings warm up." )]
 	internal static async Task<object> Gpu( [Description( "How many tree rows to return, in submission order. Passes under 0.01 ms are left out. Default 80, max 500." )] int limit = 80 )
 	{
 		await WarmGpu();
@@ -141,7 +141,7 @@ internal static partial class PerfTools
 			OfFramePercent = s.FrameAvg > 0 && s.GpuAvg > 0 ? Round( s.GpuAvg / s.FrameAvg * 100, 1 ) : 0,
 			VideoMemory = VideoMemory(),
 			Renderer = GpuProfilerStats.Renderer,
-			LeafPasses = GpuCosts( s.TopGpu, 40 ),
+			Passes = GpuCosts( s.TopGpu, 40 ),
 			TotalTreeRows = tree.Count,
 			Tree = tree.Take( Math.Clamp( limit, 1, 500 ) ).Select( x => new
 			{
@@ -149,6 +149,7 @@ internal static partial class PerfTools
 				x.Depth,
 				AvgMs = x.Measured ? Round( x.AvgMs ) : (double?)null,
 				MaxMs = x.Measured ? Round( x.MaxMs ) : (double?)null,
+				OwnMs = x.Measured ? Round( x.OwnMs ) : (double?)null,
 			} ),
 		};
 	}

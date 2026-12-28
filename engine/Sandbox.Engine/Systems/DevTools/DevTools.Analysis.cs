@@ -130,8 +130,7 @@ internal static partial class DevTools
 		public float NotRendered;
 
 		/// <summary>
-		/// Main thread categories, and leaf GPU passes - passes with no measured children, where inclusive time is
-		/// also the pass's own time.
+		/// Main thread categories, and GPU passes by their own time - what they took outside the passes inside them.
 		/// </summary>
 		public readonly List<Cost> TopCpu = new();
 		public readonly List<Cost> TopGpu = new();
@@ -314,8 +313,9 @@ internal static partial class DevTools
 	/// <summary>
 	/// One GPU pass in submission order. <see cref="BranchMs"/> is the most any pass under it (itself included) took,
 	/// for deciding what's worth listing - scopes overlap, so a parent's time isn't the sum of its children's.
+	/// <see cref="OwnMs"/> is what it took on average outside the passes inside it.
 	/// </summary>
-	internal readonly record struct GpuPass( uint Id, string Name, int Depth, bool Measured, float AvgMs, float MaxMs, float BranchMs );
+	internal readonly record struct GpuPass( uint Id, string Name, int Depth, bool Measured, float AvgMs, float MaxMs, float OwnMs, float BranchMs );
 
 	static int[] _gpuDepth = [];
 	static float[] _gpuBranch = [];
@@ -353,7 +353,8 @@ internal static partial class DevTools
 			var row = rows[i];
 			var avg = row.Measured ? GpuProfilerStats.GetSmoothedDuration( row.StableId ) : 0;
 			var max = row.Measured ? GpuProfilerStats.GetMaxDuration( row.StableId ) : 0;
-			into.Add( new GpuPass( row.StableId, row.Name, _gpuDepth[i], row.Measured, avg, max, _gpuBranch[i] ) );
+			var own = row.Measured ? GpuProfilerStats.GetSmoothedOwn( row.StableId ) : 0;
+			into.Add( new GpuPass( row.StableId, row.Name, _gpuDepth[i], row.Measured, avg, max, own, _gpuBranch[i] ) );
 		}
 	}
 
@@ -521,26 +522,18 @@ internal static partial class DevTools
 
 		s.TopCpu.Sort( static ( a, b ) => b.AvgMs.CompareTo( a.AvgMs ) );
 
-		// Leaf GPU passes. Scopes can overlap, so subtracting children from a parent doesn't give its own time - but a
-		// pass with no measured children has nothing to subtract.
+		// GPU passes by their own time, without the passes inside them, so the biggest shows whatever ran inside it
 		var rows = GpuProfilerStats.Rows;
-		Span<bool> hasChildren = rows.Length <= 1024 ? stackalloc bool[rows.Length] : new bool[rows.Length];
-		for ( int i = 0; i < rows.Length; i++ )
-		{
-			var parent = rows[i].Parent;
-			if ( rows[i].Measured && parent >= 0 && parent < rows.Length ) hasChildren[parent] = true;
-		}
-
 		for ( int i = 0; i < rows.Length; i++ )
 		{
 			var row = rows[i];
-			if ( !row.Measured || hasChildren[i] ) continue;
+			if ( !row.Measured ) continue;
 
-			var avg = GpuProfilerStats.GetSmoothedDuration( row.StableId );
+			var avg = GpuProfilerStats.GetSmoothedOwn( row.StableId );
 			if ( avg < 0.02f ) continue;
 
 			var path = row.Parent >= 0 && row.Parent < rows.Length ? $"{rows[row.Parent].Name} / {row.Name}" : row.Name;
-			s.TopGpu.Add( new Cost( row.Name, GpuColor( row.Parent >= 0 ? rows[row.Parent].StableId : row.StableId ), avg, GpuProfilerStats.GetMaxDuration( row.StableId ), path ) );
+			s.TopGpu.Add( new Cost( row.Name, GpuColor( row.Parent >= 0 ? rows[row.Parent].StableId : row.StableId ), avg, GpuProfilerStats.GetMaxOwn( row.StableId ), path ) );
 		}
 
 		s.TopGpu.Sort( static ( a, b ) => b.AvgMs.CompareTo( a.AvgMs ) );

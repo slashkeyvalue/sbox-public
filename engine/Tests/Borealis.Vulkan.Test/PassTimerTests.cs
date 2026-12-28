@@ -103,6 +103,52 @@ public class PassTimerTests : GpuTest
 	}
 
 	/// <summary>
+	/// Scopes one after another in a list, around work outside rendering, each hold their own work, in every frame that
+	/// reuses their queries: none keeps a time an earlier frame wrote, and none ends as it began.
+	/// </summary>
+	[TestMethod]
+	public void EachScopeTimesItsOwnWork()
+	{
+		if ( !Device.Capabilities.Timestamps ) Assert.Inconclusive( "No timestamps on this device" );
+
+		const int Scopes = 6;
+		using var timer = new PassTimer( Device );
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = 64 << 20, Usage = BufferUsage.Storage | BufferUsage.CopyDestination, Name = "Filled" } );
+		var timings = new List<PassTimer.Timing>();
+		var ticks = new List<PassTimer.TickTiming>();
+		ulong before = 0;
+
+		for ( int frame = 1; frame <= 2 * PassTimer.Slots; frame++ )
+		{
+			Device.BeginFrame();
+			timer.BeginFrame( frame );
+			var list = Device.BeginCommandList( QueueType.Graphics, "Timed" );
+			timer.ResetIn( list );
+			for ( int i = 0; i < Scopes; i++ )
+			{
+				var scope = timer.Begin( list, $"Fill {i}", PassTimer.ScopeKind.Pass );
+				list.FillBuffer( buffer, (uint)i );
+				list.Barrier( new BufferBarrier { Buffer = buffer, SourceStage = PipelineStage.Transfer, SourceAccess = MemoryAccess.TransferWrite, DestinationStage = PipelineStage.Transfer, DestinationAccess = MemoryAccess.TransferWrite } );
+				timer.End( list, scope );
+			}
+
+			Device.Submit( list );
+			Device.WaitIdle();
+
+			Assert.IsTrue( timer.TryRead( frame, timings, ticks ) );
+			Assert.AreEqual( Scopes, ticks.Count );
+			foreach ( var tick in ticks )
+			{
+				Assert.IsTrue( Device.TicksBetween( before, tick.Start ) >= 0, $"{tick.Name} of frame {frame} starts before the scope ahead of it ends" );
+				Assert.IsTrue( Device.TicksBetween( tick.Start, tick.End ) > 0, $"{tick.Name} of frame {frame} takes time" );
+				before = tick.End;
+			}
+		}
+
+		Device.Destroy( buffer );
+	}
+
+	/// <summary>
 	/// The caller's frames moving faster than the device's (the engine's, some of which draw nothing) bring a slot round
 	/// again one device frame after it timed a list: the GPU finishes that list before the slot's queries are reset, as it
 	/// has when the device's frames moved on with them. A slow list (fills of a large buffer), so it's still running then.

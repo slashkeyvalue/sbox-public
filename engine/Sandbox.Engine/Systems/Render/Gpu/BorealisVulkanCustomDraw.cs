@@ -41,9 +41,10 @@ internal static class BorealisVulkanCustomDraw
 	/// <summary>
 	/// Borrows the current frame targets and view constants for a custom draw. Depth-only draws use the layer shader mode
 	/// and bias,
-	/// and camera attributes supply lighting to both colour and depth draws.
+	/// and camera attributes supply lighting to both colour and depth draws. The engine's own draws keep the frame's render
+	/// pass open (<see cref="BorealisVulkanFrame.RunInFrame"/>); what a game's may read isn't known.
 	/// </summary>
-	public static bool Draw( GpuContext context, SceneLayerType layerType, RenderView camera, Action draw, StringToken shaderMode = default, int depthBias = 0, float slopeScaledDepthBias = 0, RenderAttributes cameraAttributes = null, RenderWorld lightingWorld = null, ulong subWorlds = 0, bool objectBound = true )
+	public static bool Draw( GpuContext context, SceneLayerType layerType, RenderView camera, Action draw, StringToken shaderMode = default, int depthBias = 0, float slopeScaledDepthBias = 0, RenderAttributes cameraAttributes = null, RenderWorld lightingWorld = null, ulong subWorlds = 0, bool objectBound = true, bool keepPass = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		if ( !Enabled || Graphics.IsActive ) return false;
@@ -83,7 +84,7 @@ internal static class BorealisVulkanCustomDraw
 			: Rendering.GameDrawExtract.DrawingFor( cameraAttributes, camera.HostViewHash, overlay: false, camera.HostViewInstance, camera.HostCubeFace );
 		try
 		{
-			frame.RunInFrame( target, constants, view, first: false, draw, depthAlone, cameraAttributes );
+			frame.RunInFrame( target, constants, view, first: false, draw, depthAlone, cameraAttributes, keepPass );
 		}
 		finally
 		{
@@ -116,13 +117,19 @@ internal static class BorealisVulkanCustomDraw
 	public static void DrawRun( GpuContext context, ReadOnlySpan<CustomDraw> draws, SceneLayerType layerType, RenderView camera, StringToken shaderMode = default, int depthBias = 0, float slopeScaledDepthBias = 0, RenderAttributes cameraAttributes = null, RenderWorld lightingWorld = null, ulong subWorlds = 0 )
 	{
 		run.Clear();
-		foreach ( var draw in draws ) run.Add( draw );
+		var keepPass = true;
+		foreach ( var draw in draws )
+		{
+			run.Add( draw );
+			keepPass &= draw.Object is Sandbox.Rendering.BridgeCustomObject { Source.IsGameDrawn: false };
+		}
+
 		runContext = context;
 		try
 		{
 			// The first object's slot: the frame takes its instances when the block starts, as for an object alone
 			context.BindInstances( 1, draws[0].FirstInstance );
-			Draw( context, layerType, camera, drawRun ??= DrawEachInRun, shaderMode, depthBias, slopeScaledDepthBias, cameraAttributes, lightingWorld, subWorlds );
+			Draw( context, layerType, camera, drawRun ??= DrawEachInRun, shaderMode, depthBias, slopeScaledDepthBias, cameraAttributes, lightingWorld, subWorlds, keepPass: keepPass );
 		}
 		finally
 		{

@@ -81,6 +81,12 @@ public abstract class CustomObject : RenderObject
 	internal abstract void Render( GpuContext context, ViewPass view, MeshLayer layer );
 
 	/// <summary>
+	/// Put what it draws from in the buffers it shares with others of its kind, before anything of its translucent layer is
+	/// drawn: they're then copied to the GPU once, not between the draws, where each copy would end the render pass.
+	/// </summary>
+	internal virtual void Share() { }
+
+	/// <summary>
 	/// Draw a run of custom objects of this one's type that follow one another in a layer, this one first, each with its
 	/// transform slot (instance stream 1 from <see cref="CustomDraw.FirstInstance"/>). One at a time unless the type draws
 	/// a run together.

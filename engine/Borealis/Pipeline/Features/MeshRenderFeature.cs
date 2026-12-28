@@ -1531,6 +1531,12 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		start += items.Length;
 		if ( from >= to ) return;
 
+		// Before GPU-driven draws split the range, or what a later part shares would be copied to the GPU between them
+		if ( layer.LayerType == MeshLayerType.Translucent && layer.DrawsCustomObjects && !context.Census )
+		{
+			foreach ( var item in items[from..to] ) runs[item.Run].Custom?.Share();
+		}
+
 		if ( fade ) context.SetCombo( OpaqueFade, 1 );
 		if ( ListGpuDriven( context, list ) ) DrawListGpuDriven( context, view, runs, items[from..to], layer, ref stats, list );
 		else DrawItems( context, view, runs, items[from..to], layer, ref stats, list );

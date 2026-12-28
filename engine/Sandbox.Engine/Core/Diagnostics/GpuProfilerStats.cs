@@ -13,6 +13,12 @@ public static class GpuProfilerStats
 		public bool Measured;
 		public float Duration;
 
+		/// <summary>The time none of the rows directly under it cover: what they cover together counts once.</summary>
+		public float Own;
+
+		/// <summary>When the last of the rows directly under it so far ended.</summary>
+		internal double CoveredUntil;
+
 		public bool Unparented;
 	}
 
@@ -28,6 +34,8 @@ public static class GpuProfilerStats
 	{
 		public float Smoothed;
 		public float Max;
+		public float SmoothedOwn;
+		public float MaxOwn;
 		public int LastSeenFrame;
 	}
 
@@ -98,6 +106,10 @@ public static class GpuProfilerStats
 	internal static float GetSmoothedDuration( uint stableId ) => _samples.TryGetValue( stableId, out var s ) ? s.Smoothed : 0f;
 	internal static float GetMaxDuration( uint stableId ) => _samples.TryGetValue( stableId, out var s ) ? s.Max : 0f;
 
+	/// <summary>The time a row took outside the rows under it (<see cref="Row.Own"/>). Over a queue's rows it adds up to its busy time.</summary>
+	internal static float GetSmoothedOwn( uint stableId ) => _samples.TryGetValue( stableId, out var s ) ? s.SmoothedOwn : 0f;
+	internal static float GetMaxOwn( uint stableId ) => _samples.TryGetValue( stableId, out var s ) ? s.MaxOwn : 0f;
+
 	internal static void Update()
 	{
 		if ( !_enabled )
@@ -131,22 +143,26 @@ public static class GpuProfilerStats
 		_paths = null;
 	}
 
-	static void AddSample( uint stableId, float duration, float delta )
+	static void AddSample( in Row row, float delta )
 	{
-		if ( _samples.TryGetValue( stableId, out var sample ) )
+		if ( _samples.TryGetValue( row.StableId, out var sample ) )
 		{
-			sample.Smoothed = MathX.LerpTo( sample.Smoothed, duration, delta );
-			sample.Max = duration > sample.Max ? duration : MathX.LerpTo( sample.Max, duration, delta * 0.25f );
+			sample.Smoothed = MathX.LerpTo( sample.Smoothed, row.Duration, delta );
+			sample.Max = SettleMax( sample.Max, row.Duration, delta );
+			sample.SmoothedOwn = MathX.LerpTo( sample.SmoothedOwn, row.Own, delta );
+			sample.MaxOwn = SettleMax( sample.MaxOwn, row.Own, delta );
 		}
 		else
 		{
-			sample.Smoothed = duration;
-			sample.Max = duration;
+			sample.Smoothed = sample.Max = row.Duration;
+			sample.SmoothedOwn = sample.MaxOwn = row.Own;
 		}
 
 		sample.LastSeenFrame = _frame;
-		_samples[stableId] = sample;
+		_samples[row.StableId] = sample;
 	}
+
+	static float SettleMax( float max, float value, float delta ) => value > max ? value : MathX.LerpTo( max, value, delta * 0.25f );
 
 	/// <summary>A timed GPU scope of another device's frame: a command list, or a pass or other work inside one.</summary>
 	internal readonly record struct GpuScope( string Name, bool List, double Start, double End )
@@ -210,7 +226,7 @@ public static class GpuProfilerStats
 		float busy = 0;
 		for ( int i = 0; i < _rows.Count; i++ )
 		{
-			AddSample( _rows[i].StableId, _rows[i].Duration, delta );
+			AddSample( _rows[i], delta );
 			if ( _rows[i].Parent < 0 ) busy += _rows[i].Duration;
 		}
 
@@ -220,7 +236,7 @@ public static class GpuProfilerStats
 
 	/// <summary>
 	/// Rows for <paramref name="scopes"/> in the order they began on the GPU: lists at the top, each pass under the list or
-	/// pass it ran inside. A name repeated in a frame (each view's prepass) gets an id per occurrence. Sorts
+	/// pass it ran inside, whose own time it comes off. A name repeated in a frame (each view's prepass) gets an id per occurrence. Sorts
 	/// <paramref name="scopes"/>; <paramref name="open"/> and <paramref name="seen"/> are scratch. Allocates nothing once they've grown.
 	/// </summary>
 	internal static void BuildRows( List<GpuScope> scopes, List<Row> rows, List<int> open, Dictionary<string, int> seen )
@@ -249,7 +265,18 @@ public static class GpuProfilerStats
 			seen.TryGetValue( scope.Name, out var count );
 			seen[scope.Name] = count + 1;
 
-			rows.Add( new Row { Name = scope.Name, Parent = parent, StableId = (uint)HashCode.Combine( scope.Name, count, scope.List ), Measured = true, Duration = (float)scope.Ms } );
+			if ( parent >= 0 )
+			{
+				ref var outer = ref System.Runtime.InteropServices.CollectionsMarshal.AsSpan( rows )[parent];
+				var uncovered = scope.End - Math.Max( scope.Start, outer.CoveredUntil );
+				if ( uncovered > 0 )
+				{
+					outer.Own = MathF.Max( outer.Own - (float)uncovered, 0 );
+					outer.CoveredUntil = scope.End;
+				}
+			}
+
+			rows.Add( new Row { Name = scope.Name, Parent = parent, StableId = (uint)HashCode.Combine( scope.Name, count, scope.List ), Measured = true, Duration = (float)scope.Ms, Own = (float)scope.Ms, CoveredUntil = scope.Start } );
 			open.Add( rows.Count - 1 );
 		}
 	}

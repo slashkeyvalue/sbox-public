@@ -83,6 +83,10 @@ internal sealed class Cmaa2Renderer : IDisposable
 		return ComparisonPath( actualPath ).Equals( ComparisonPath( expectedPath ), StringComparison.OrdinalIgnoreCase );
 	}
 
+	static BorealisVulkanRenderBackend.TimedScope Begin( BorealisVulkanRenderBackend backend, string name ) => backend?.BeginTimed( name ) ?? default;
+
+	static void End( BorealisVulkanRenderBackend backend, BorealisVulkanRenderBackend.TimedScope scope ) => backend?.EndTimed( scope );
+
 	internal void Render()
 	{
 		var compute = _computeShader;
@@ -135,8 +139,13 @@ internal sealed class Cmaa2Renderer : IDisposable
 				return;
 			}
 
+			// Named in the GPU profiler, where they'd otherwise be part of "Engine block"
+			var backend = Graphics.Backend as BorealisVulkanRenderBackend;
+			var timed = Begin( backend, "CMAA2 copy" );
+
 			// The backend's resolve: Source 2's native call only has a context on its own device
 			Graphics.Backend.ResolveColor( colorTarget.ColorTarget, viewport );
+			End( backend, timed );
 
 			Graphics.ResourceBarrierTransition( colorTarget.ColorTarget, ResourceState.NonPixelShaderResource );
 			Graphics.ResourceBarrierTransition( edgesTarget.ColorTarget, ResourceState.UnorderedAccess );
@@ -167,8 +176,10 @@ internal sealed class Cmaa2Renderer : IDisposable
 			Graphics.UavBarrier( resources.BlendItems );
 
 			var srgb = colorFormat == ImageFormat.RGBA8888 ? 1 : 0;
+			timed = Begin( backend, "CMAA2 edges" );
 			SetComputeAttributes( resources, colorTarget, edgesTarget, blendHeadsTarget, width, height, srgb, 0, includeColor: true, includeOutput: false );
 			compute.DispatchWithAttributes( resources.Attributes, ((width + 27) / 28) * 16, ((height + 27) / 28) * 16, 1 );
+			End( backend, timed );
 
 			Graphics.UavBarrier( edgesTarget.ColorTarget );
 			Graphics.UavBarrier( blendHeadsTarget.ColorTarget );
@@ -181,8 +192,10 @@ internal sealed class Cmaa2Renderer : IDisposable
 			Graphics.ResourceBarrierTransition( resources.DispatchArgs, ResourceState.UnorderedAccess, ResourceState.IndirectArgument );
 			resources.DispatchArgsInIndirectState = true;
 
+			timed = Begin( backend, "CMAA2 shapes" );
 			SetComputeAttributes( resources, colorTarget, edgesTarget, blendHeadsTarget, width, height, srgb, 2, includeColor: true, includeOutput: false );
 			compute.DispatchIndirectWithAttributes( resources.Attributes, resources.DispatchArgs );
+			End( backend, timed );
 
 			Graphics.UavBarrier( resources.BlendItems );
 			Graphics.UavBarrier( blendHeadsTarget.ColorTarget );
@@ -198,15 +211,19 @@ internal sealed class Cmaa2Renderer : IDisposable
 			resources.DispatchArgsInIndirectState = true;
 
 			SetComputeAttributes( resources, colorTarget, edgesTarget, blendHeadsTarget, width, height, srgb, 3, includeColor: false, includeOutput: true );
+			timed = Begin( backend, "CMAA2 blend" );
 			Graphics.UavBarrier( colorTarget.ColorTarget );
 			Graphics.ResourceBarrierTransition( colorTarget.ColorTarget, ResourceState.UnorderedAccess );
 			compute.DispatchIndirectWithAttributes( resources.Attributes, resources.DispatchArgs );
+			End( backend, timed );
 
 			resources.Attributes.Clear();
 			Graphics.UavBarrier( colorTarget.ColorTarget );
 			Graphics.ResourceBarrierTransition( colorTarget.ColorTarget, ResourceState.PixelShaderResource );
 			resources.Attributes.Set( "Cmaa2Color", colorTarget.ColorTarget );
+			timed = Begin( backend, "CMAA2 composite" );
 			Graphics.Blit( composite, resources.Attributes );
+			End( backend, timed );
 		}
 		finally
 		{

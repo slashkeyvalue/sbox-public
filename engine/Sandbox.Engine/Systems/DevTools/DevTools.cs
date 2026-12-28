@@ -197,10 +197,11 @@ internal static partial class DevTools
 		IsShowing( tab ) || RealTime.Now < _collectUntil.GetValueOrDefault( tab );
 
 	/// <summary>
-	/// The dev tools reads GPU pass timings for the overview's ruler and the Rendering tab's passes, so profiling runs while
-	/// it's open.
+	/// Whether something shows GPU passes one by one: the overview's costliest passes or the Rendering tab. The other tabs
+	/// only show the whole frame's GPU time, which its lists give. Timing each pass costs the frame where a driver resolves
+	/// timestamps one at a time: 6 ms on a Mac, which the console alone, docked in the editor, isn't worth.
 	/// </summary>
-	internal static bool WantsGpuTimings => IsOpen || IsCollecting( "rendering" );
+	internal static bool WantsGpuTimings => IsCollecting( OverviewTabId ) || IsCollecting( "rendering" );
 
 	/// <summary>
 	/// The frame picked out for a closer look, by its <see cref="FrameHistory.Number"/>. Picking one pauses the dev tools, so
